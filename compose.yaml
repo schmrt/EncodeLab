@@ -9,11 +9,14 @@ services:
     environment:
       HOME: /tmp
       PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"  # progress lines appear immediately in logs
       ENCODELAB_WORK: /work
     volumes:
       - ${MEDIA_DIR:-./media}:/media:ro
       - ${WORK_DIR:-./work}:/work
+      - ./experiments:/experiments:ro
     working_dir: /work
-    # AMD GPU, for the lab's hardware-encoder comparison (phase 1):
-    # devices:
-    #   - /dev/dri:/dev/dri
+    # AMD GPUs (VA-API), for the lab's hardware-encoder comparison.
+    # renderD128 is the RX 7700S, renderD129 the Radeon 780M on this laptop.
+    devices:
+      - /dev/dri:/dev/dri

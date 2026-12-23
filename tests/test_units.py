@@ -47,6 +47,7 @@ def test_libvmaf_filter_quotes_options_and_rejects_bad_log_names():
     assert "model='version=vmaf_v0.6.1|version=vmaf_v0.6.1neg\\:name=vmaf_neg'" in f
     assert "feature='name=cambi\\:full_ref=true|name=psnr'" in f
     assert f.count("setparams=range=tv") == 2  # stamped on both inputs
+    assert f.count("setpts=N*1001") == 2  # frames paired by position, not timestamp
     with pytest.raises(ValueError):
         libvmaf_filter("vmaf_v0.6.1", "C:/bad.json", 8, "")
 

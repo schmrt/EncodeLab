@@ -3,9 +3,15 @@
 Quality-targeted HandBrake encoding: every encode is measured against its source,
 so each title gets the smallest file that is visually indistinguishable from the rip.
 
-This is **phase 0** (foundations) of the design: probing sources, cutting sample
-clips, building lossless references, and scoring an encode against its source.
-Lab mode (phase 1) and the production pipeline (phase 2) build on it.
+Built so far:
+
+- **Phase 0, foundations:** probing sources, cutting sample clips, building lossless
+  references, and scoring an encode against its source.
+- **Phase 1, lab mode:** sweeping encoder configurations (x265 through HandBrake, AMD
+  hardware HEVC through ffmpeg VA-API) over sample titles, and comparing them by BD-rate
+  and by the bitrate each needs to meet the quality targets.
+
+The production pipeline (phase 2) builds on both.
 
 ## How a trial works
 
@@ -58,10 +64,37 @@ Score any two files of the same frames directly:
 docker compose run --rm worker score reference.mkv encode.mkv
 ```
 
+## Lab mode
+
+An experiment file lists sample titles (with a content class and any HandBrake filters),
+encoder configurations, and a quality ladder for each. See
+[experiments/encoders.example.toml](experiments/encoders.example.toml); copy it to
+`experiments/encoders.toml` (git-ignored) and point it at your rips.
+
+```bash
+docker compose run --rm worker lab run /experiments/encoders.toml
+docker compose run --rm worker lab report /experiments/encoders.toml --csv /work/encoders.csv
+```
+
+Every point (title, config, quality) is stored in `work/lab.db`. A run can be stopped and
+resumed, and `lab report` rebuilds the analysis without encoding anything. The report shows,
+per title and averaged per content class:
+
+- **BD-rate** against the baseline config for each metric: the average bitrate difference at
+  equal quality. -15% means 15% smaller files for the same score.
+- **kb/s at targets:** the smallest bitrate that meets every target in `[experiment.targets]`,
+  and the RF or QP that produces it.
+- **fps:** encode speed.
+
+Hardware encodes read the lossless HandBrake reference, which already carries the crop and
+filters, so they are scored against exactly the same frames as x265. The compose file passes
+`/dev/dri` into the container for this. On the RX 7700S and Radeon 780M, AMD's HEVC encoder
+uses only I- and P-frames (no B-frames), which costs it efficiency against x265.
+
 ## Tests
 
 ```bash
-uv run pytest tests/test_units.py                                  # no tools needed
+uv run pytest tests/test_units.py tests/test_lab_units.py          # no tools needed
 docker compose run --rm --entrypoint pytest worker /app/tests -m tools -v   # full pipeline
 ```
 

@@ -75,6 +75,23 @@ class ScoreResult:
             d["ssimulacra2"] = asdict(self.ssimulacra2)
         return d
 
+    def to_cache(self, ssimulacra2_stride: int) -> dict:
+        return {
+            "frames": self.frames, "width": self.width, "height": self.height,
+            "vmaf_model": self.vmaf_model, "per_frame": self.per_frame,
+            "ssimulacra2_values": self.ssimulacra2_values, "ssimulacra2_stride": ssimulacra2_stride,
+        }
+
+    @classmethod
+    def from_cache(cls, d: dict) -> "ScoreResult":
+        per_frame = d["per_frame"]
+        ss2 = d.get("ssimulacra2_values") or []
+        return cls(
+            frames=d["frames"], width=d["width"], height=d["height"], vmaf_model=d["vmaf_model"],
+            metrics={m: Stats.of(v) for m, v in per_frame.items()}, per_frame=per_frame,
+            ssimulacra2=Stats.of(ss2) if ss2 else None, ssimulacra2_values=ss2,
+        )
+
 
 def vmaf_model_for(width: int, height: int) -> str:
     return "vmaf_4k_v0.6.1" if (width > 1920 or height > 1088) else "vmaf_v0.6.1"
@@ -115,9 +132,14 @@ def libvmaf_filter(model: str, log_name: str, threads: int, tags: str) -> str:
         raise ValueError(f"log file name needs no escaping: {log_name!r}")
     models = f"version={model}|version=vmaf_v0.6.1neg\\:name=vmaf_neg"
     features = "name=cambi\\:full_ref=true|name=psnr"
+    # Frames are paired by position, not timestamp: both inputs get identical, evenly
+    # spaced timestamps. check_alignment has already proved the frame counts match.
+    # Pairing by timestamp breaks when one encoder rounds a single timestamp
+    # differently (seen with VA-API: one frame 1 ms off made libvmaf duplicate a frame).
+    retime = "settb=1/24000,setpts=N*1001"
     return (
-        f"[0:v]setpts=PTS-STARTPTS,{tags},format=yuv420p10le[dist];"
-        f"[1:v]setpts=PTS-STARTPTS,{tags},format=yuv420p10le[ref];"
+        f"[0:v]{retime},{tags},format=yuv420p10le[dist];"
+        f"[1:v]{retime},{tags},format=yuv420p10le[ref];"
         f"[dist][ref]libvmaf=model='{models}':feature='{features}'"
         f":log_fmt=json:log_path={log_name}:n_threads={threads}"
     )
@@ -229,3 +251,25 @@ def combine(results: list[ScoreResult]) -> dict:
     if ssim2:
         out["ssimulacra2"] = asdict(Stats.of(ssim2))
     return out
+
+
+def cached_score(
+    reference: Path,
+    distorted: Path,
+    log_dir: Path,
+    *,
+    threads: int | None = None,
+    ssimulacra2_stride: int = 24,
+) -> ScoreResult:
+    """`score`, reusing `log_dir/result.json` when it is newer than both inputs and was
+    made with the same SSIMULACRA2 stride."""
+    cache = log_dir / "result.json"
+    if cache.exists():
+        newest_input = max(reference.stat().st_mtime, distorted.stat().st_mtime)
+        if cache.stat().st_mtime >= newest_input:
+            data = json.loads(cache.read_text())
+            if data.get("ssimulacra2_stride") == ssimulacra2_stride:
+                return ScoreResult.from_cache(data)
+    result = score(reference, distorted, log_dir, threads=threads, ssimulacra2_stride=ssimulacra2_stride)
+    cache.write_text(json.dumps(result.to_cache(ssimulacra2_stride)))
+    return result

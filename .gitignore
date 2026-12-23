@@ -19,3 +19,7 @@ media/
 *.mp4
 *.m2ts
 *.iso
+
+# Local experiments name your own rips; only the examples are shared
+experiments/*.toml
+!experiments/*.example.toml

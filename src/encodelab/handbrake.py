@@ -81,6 +81,10 @@ class EncoderSettings:
     def label(self) -> str:
         return f"{self.encoder}-{self.preset}-rf{self.quality:g}-{self.key()}"
 
+    def encode_clip(self, clip: Path, ref: Path, out: Path, picture: "PictureSettings") -> None:
+        """Encode a sample clip through HandBrake with the shared picture settings."""
+        encode(clip, out, picture, self)
+
 
 # x265 in lossless mode is bit-exact through HandBrake (PSNR = inf in testing).
 # Not used: x264 "qp=0" (HandBrake's rate control overrides it: ~71 dB, not exact),

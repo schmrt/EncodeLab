@@ -1,0 +1,63 @@
+# Encoder comparison: x265 speed presets and tuning against AMD hardware HEVC.
+# Copy to encoders.toml (git-ignored), point the titles at your own rips, then:
+#   docker compose run --rm worker lab run /experiments/encoders.toml
+#   docker compose run --rm worker lab report /experiments/encoders.toml --csv /work/encoders.csv
+
+[experiment]
+name = "encoders"
+baseline = "x265-slow"
+# Compared with BD-rate. "vmaf" is the mean, "vmaf_p1" the 1% low.
+metrics = ["vmaf", "vmaf_p1", "ssimulacra2"]
+
+# Starting quality gates from the design doc; the report shows the bitrate and
+# RF/QP each config needs to meet all of them.
+[experiment.targets]
+vmaf = 96
+vmaf_p1 = 90
+
+[clips]
+count = 6
+seconds = 6
+ssimulacra2_stride = 24
+
+[[title]]
+path = "/media/Some Live Action Film.mkv"
+class = "film"
+
+[[title]]
+path = "/media/Some Animated Film.mkv"
+class = "animation"
+
+[[title]]
+path = "/media/Some Telecined DVD.mkv"
+class = "dvd"
+filters = ["--detelecine"]
+
+[[config]]
+name = "x265-slow"
+backend = "handbrake"
+encoder = "x265_10bit"
+preset = "slow"
+qualities = [16, 18, 20, 22, 24]
+
+[[config]]
+name = "x265-slower"
+backend = "handbrake"
+encoder = "x265_10bit"
+preset = "slower"
+qualities = [16, 18, 20, 22, 24]
+
+[[config]]
+name = "x265-slow-aq3-nosao"
+backend = "handbrake"
+encoder = "x265_10bit"
+preset = "slow"
+encopts = "aq-mode=3:no-sao=1"
+qualities = [16, 18, 20, 22, 24]
+
+# AMD VCN hardware HEVC through ffmpeg VA-API; the ladder is constant QP.
+[[config]]
+name = "vaapi-7700s"
+backend = "vaapi"
+device = "/dev/dri/renderD128"
+qualities = [16, 19, 22, 25, 28]

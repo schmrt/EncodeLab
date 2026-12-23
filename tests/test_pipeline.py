@@ -139,3 +139,62 @@ def test_uhd_hdr10_probe_and_4k_model(media, tmp_path):
     result = score(ref, enc, tmp_path / "scores", ssimulacra2_stride=24)
     assert result.vmaf_model == "vmaf_4k_v0.6.1"
     assert result.ssimulacra2 is not None
+
+
+# --- phase 1: hardware encoder and lab runs --------------------------------------
+
+import os  # noqa: E402
+
+from encodelab.lab import export_points, format_report, load_experiment, run_experiment, summarize  # noqa: E402
+from encodelab.vaapi import DEFAULT_DEVICE, VaapiSettings  # noqa: E402
+
+needs_gpu = pytest.mark.skipif(not os.path.exists(DEFAULT_DEVICE), reason="no VA-API render node")
+
+
+@needs_gpu
+def test_vaapi_encode_aligns_with_reference(media, tmp_path):
+    clip = cut_clip(media["film"], 4.0, 3.0, tmp_path / "clip.mkv")
+    picture = PictureSettings(crop=(140, 140, 0, 0))
+    ref = reference(clip, tmp_path / "ref.mkv", picture).output
+    out = tmp_path / "vaapi.mkv"
+    VaapiSettings(quality=24).encode_clip(clip, ref, out, picture)
+    v = probe(out).video
+    assert v.codec == "hevc" and v.bit_depth == 10 and (v.width, v.height) == (1920, 800)
+    result = score(ref, out, tmp_path / "scores", ssimulacra2_stride=0)
+    assert result.frames == count_frames(ref)
+    assert result.metrics["vmaf"].mean > 60
+
+
+def test_lab_run_and_report(media, tmp_path):
+    vaapi = ""
+    if os.path.exists(DEFAULT_DEVICE):
+        vaapi = '[[config]]\nname = "hw"\nbackend = "vaapi"\nqualities = [20, 30]\n'
+    exp_file = tmp_path / "exp.toml"
+    exp_file.write_text(
+        '[experiment]\nname = "t"\nbaseline = "fast"\nmetrics = ["vmaf", "vmaf_p1"]\n'
+        '[experiment.targets]\nvmaf = 80\n'
+        '[clips]\ncount = 1\nseconds = 3\nssimulacra2_stride = 0\n'
+        f'[[title]]\npath = "{media["film"]}"\nclass = "film"\n'
+        '[[config]]\nname = "fast"\nbackend = "handbrake"\npreset = "ultrafast"\nqualities = [20, 26, 32]\n'
+        '[[config]]\nname = "faster-aq"\nbackend = "handbrake"\npreset = "ultrafast"\n'
+        'encopts = "aq-mode=3"\nqualities = [20, 26, 32]\n' + vaapi
+    )
+    exp = load_experiment(exp_file)
+    work = tmp_path / "work"
+    run_experiment(exp, work, progress=lambda *_: None)
+    summaries = summarize(exp, work)
+    assert len(summaries) == 1
+    configs = {c.config: c for c in summaries[0].configs}
+    assert configs["fast"].bd_rate["vmaf"] == 0.0
+    assert configs["faster-aq"].bd_rate["vmaf"] is not None
+    assert configs["fast"].points == 3
+    if vaapi:
+        assert configs["hw"].points == 2
+    report = format_report(exp, summaries)
+    assert "faster-aq" in report and "Average BD-rate by content class" in report
+    assert export_points(exp, work, tmp_path / "points.csv") == (8 if vaapi else 6)
+
+    # A second run reuses every encode and score.
+    before = {p: p.stat().st_mtime for p in work.rglob("*.mkv")}
+    run_experiment(exp, work, progress=lambda *_: None)
+    assert {p: p.stat().st_mtime for p in work.rglob("*.mkv")} == before

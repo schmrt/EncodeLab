@@ -1,4 +1,4 @@
-"""Command line: encodelab tools | probe | score | trial."""
+"""Command line: encodelab tools | probe | score | trial | lab."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from pathlib import Path
 
 from . import __version__
 from .handbrake import EncoderSettings, PictureSettings
+from .lab import export_points, format_report, load_experiment, run_experiment, summarize
 from .probe import handbrake_scan, probe
 from .score import AlignmentError, score
 from .tools import ToolError, versions
 from .trial import TrialOptions, run_trial
+from .vaapi import DEFAULT_DEVICE, VaapiSettings
 
 
 def _crop(value: str) -> tuple[int, int, int, int]:
@@ -98,10 +100,13 @@ def cmd_score(args: argparse.Namespace) -> int:
 
 
 def cmd_trial(args: argparse.Namespace) -> int:
-    enc = EncoderSettings(
-        encoder=args.encoder, quality=args.rf, preset=args.preset, tune=args.tune,
-        profile=args.profile, encopts=args.encopts,
-    )
+    if args.backend == "vaapi":
+        enc = VaapiSettings(quality=args.rf, device=args.device)
+    else:
+        enc = EncoderSettings(
+            encoder=args.encoder, quality=args.rf, preset=args.preset, tune=args.tune,
+            profile=args.profile, encopts=args.encopts,
+        )
     picture = PictureSettings(
         crop=args.crop, filters=tuple(args.filter or ()), frame_rate=args.rate,
         constant_frame_rate=args.cfr,
@@ -133,6 +138,23 @@ def cmd_trial(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lab_run(args: argparse.Namespace) -> int:
+    exp = load_experiment(args.experiment)
+    run_experiment(exp, args.work, only_titles=args.title, only_configs=args.config)
+    print()
+    print(format_report(exp, summarize(exp, args.work)))
+    return 0
+
+
+def cmd_lab_report(args: argparse.Namespace) -> int:
+    exp = load_experiment(args.experiment)
+    print(format_report(exp, summarize(exp, args.work)))
+    if args.csv:
+        n = export_points(exp, args.work, args.csv)
+        print(f"\nwrote {n} points to {args.csv}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="encodelab", description=__doc__)
     p.add_argument("--version", action="version", version=f"encodelab {__version__}")
@@ -159,7 +181,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     tr = sub.add_parser("trial", help="encode a source's sample clips at one setting and score them")
     tr.add_argument("source", type=Path)
-    tr.add_argument("--rf", type=float, default=20.0, help="HandBrake RF (default 20)")
+    tr.add_argument("--rf", type=float, default=20.0,
+                    help="HandBrake RF, or constant QP with --backend vaapi (default 20)")
+    tr.add_argument("--backend", choices=["handbrake", "vaapi"], default="handbrake")
+    tr.add_argument("--device", default=DEFAULT_DEVICE, help="VA-API render node")
     tr.add_argument("--encoder", default="x265_10bit")
     tr.add_argument("--preset", default="slow")
     tr.add_argument("--tune")
@@ -181,6 +206,20 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--ssimulacra2-stride", type=int, default=24)
     tr.add_argument("--json", action="store_true")
     tr.set_defaults(func=cmd_trial)
+
+    lab = sub.add_parser("lab", help="lab mode: sweep encoder configs over sample titles")
+    lab_sub = lab.add_subparsers(dest="lab_command", required=True)
+    lr = lab_sub.add_parser("run", help="encode and score every point of an experiment (resumable)")
+    lr.add_argument("experiment", type=Path)
+    lr.add_argument("--title", action="append", help="only titles whose name contains this")
+    lr.add_argument("--config", action="append", help="only this config (repeatable)")
+    lr.add_argument("--work", type=Path, default=Path(os.environ.get("ENCODELAB_WORK", "work")))
+    lr.set_defaults(func=cmd_lab_run)
+    lp = lab_sub.add_parser("report", help="BD-rate and size-at-target from stored results")
+    lp.add_argument("experiment", type=Path)
+    lp.add_argument("--csv", type=Path, help="also write every point to this CSV file")
+    lp.add_argument("--work", type=Path, default=Path(os.environ.get("ENCODELAB_WORK", "work")))
+    lp.set_defaults(func=cmd_lab_report)
     return p
 
 

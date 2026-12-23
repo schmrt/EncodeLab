@@ -34,6 +34,7 @@ FROM archlinux:base AS tools
 ARG LIBJXL_REF
 RUN pacman -Syu --noconfirm --needed \
         handbrake-cli ffmpeg vmaf mediainfo mkvtoolnix-cli libpng python uv \
+        mesa libva-utils \
     && pacman -Scc --noconfirm
 COPY --from=ssimulacra2 /out/ssimulacra2 /usr/local/bin/ssimulacra2
 ENV ENCODELAB_SSIMULACRA2_VERSION="libjxl ${LIBJXL_REF}"
@@ -48,6 +49,7 @@ WORKDIR /app
 COPY pyproject.toml README.md /app/
 COPY src /app/src
 COPY tests /app/tests
+COPY experiments/*.example.toml /app/experiments/
 RUN uv venv /opt/venv \
     && uv pip install --python /opt/venv/bin/python /app pytest
 WORKDIR /work
