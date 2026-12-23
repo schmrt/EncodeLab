@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# Local config
+.env
+
+# Working data: clips, references, encodes, score logs
+work/
+media/
+
+# Media never belongs in the repo
+*.mkv
+*.mp4
+*.m2ts
+*.iso

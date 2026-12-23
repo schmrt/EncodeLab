@@ -1,0 +1,8 @@
+.git
+.venv
+work
+**/__pycache__
+.pytest_cache
+.env
+*.mkv
+*.mp4

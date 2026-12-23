@@ -1,0 +1,19 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    image: encodelab-worker:dev
+    # Run as you, so clips, encodes and reports in the work folder are yours.
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+      ENCODELAB_WORK: /work
+    volumes:
+      - ${MEDIA_DIR:-./media}:/media:ro
+      - ${WORK_DIR:-./work}:/work
+    working_dir: /work
+    # AMD GPU, for the lab's hardware-encoder comparison (phase 1):
+    # devices:
+    #   - /dev/dri:/dev/dri
